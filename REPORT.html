@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Palimpsest — Exam Report</title>
+<style>
+  body { font-family: Georgia, serif; margin: 40px; color: #222; line-height: 1.45; }
+  h1 { font-size: 22px; border-bottom: 2px solid #444; padding-bottom: 6px; }
+  h2 { font-size: 16px; margin-top: 22px; }
+  table { border-collapse: collapse; width: 100%; font-size: 12px; }
+  th, td { border: 1px solid #999; padding: 4px 6px; text-align: left; }
+  code, pre { font-family: Consolas, monospace; font-size: 12px; background: #f4f4f4; }
+  pre { padding: 8px; border: 1px solid #ccc; white-space: pre-wrap; }
+  .meta { font-size: 13px; color: #555; }
+  li { margin: 3px 0; }
+</style>
+</head>
+<body>
+<h1>PALIMPSEST: The Word That Condemned a Queen — Implementation Report</h1>
+<p class="meta">CS-301L Full Stack Web Development Lab · Final Examination Fall 2026 · Section 5C · Group 2 · 2027-01-01<br>
+Student ID / Roll Number: __________________ (fill before submission)</p>
+
+<h2>1. What was built</h2>
+<p>A full-stack digital archive reconstructing the two Flood Depositions (and the Ash Copy), delivered as an npm-workspaces monorepo around the inherited working baseline:</p>
+<ul>
+<li><b>server/</b> — NestJS 11 + TypeORM + PostgreSQL + Redis. Entities: Folio, Fragment, Card, Inspection, JournalEntry. Services: ArrangementService (backtracking constraint solver), ScoringService (bounded logistic seam probability, score = Σ ln p), PlanningService (exact minimax with the brief's verbatim <code>compareInspections</code>), CommandService (the brief's verbatim idempotent, version-checked transaction). JWT guard, validated DTOs, role enforcement at the service boundary, Prometheus metrics, Redis plan cache.</li>
+<li><b>client/</b> — Vite + React 19 + TypeScript + Bootstrap 5 + Redux Toolkit. Curator Dashboard (budget, authorisations, minimax plan with branch probabilities), Examiner Console (yes/no/blank recording, transcript correction with reason), Historian View (verdict, candidates, contrast world, minimal defensible explanation, publication). Fragment tray with drag/drop and click-to-place, turn toggle, edge markers (^, $, +, −), responsive 390–1366 px.</li>
+<li><b>Infrastructure</b> — docker-compose.yml (Postgres, Redis, API, client, NGINX, Prometheus, Grafana) plus the preserved baseline two-replica compose.yaml; multi-stage Dockerfiles; Grafana provisioning reused from ops/.</li>
+<li><b>Baseline preserved</b> — src/, web/, scripts/, tests/, data/ untouched except a retrained model and a one-word Prometheus config repair.</li>
+</ul>
+
+<h2>2. Requirement → implementation map</h2>
+<table>
+<tr><th>Exam requirement</th><th>Where</th></tr>
+<tr><td>Constraint-satisfaction arrangement (slots, anchors, edge joins, turns, allowance)</td><td>server/src/services/arrangement.service.ts</td></tr>
+<tr><td>Seam features, bounded logistic p ∈ [1e-9, 1−1e-9], Σ ln p ranking</td><td>server/src/services/scoring.service.ts</td></tr>
+<tr><td>Minimax planning: blank p=0.20, proportional yes/no, recursive expected cost, exact comparator, STOP</td><td>server/src/services/planning.service.ts</td></tr>
+<tr><td>Idempotent commands: row lock, key replay, observedVersion conflict, journal</td><td>server/src/services/command.service.ts</td></tr>
+<tr><td>Role workflow Sealed→Study→Pending→Review→Published; appeal revisions</td><td>CommandService.apply + three desk views</td></tr>
+<tr><td>Budget, patch exclusion, blank allowance, binding readings</td><td>ArrangementService.remaining, CommandService.apply</td></tr>
+<tr><td>Verdicts, witnesses, contrast, minimal explanation</td><td>ArrangementService.analyse, HistorianView</td></tr>
+<tr><td>Model training / evaluation reproducibility</td><td>scripts/train.cjs, scripts/evaluate.cjs, data/model.json</td></tr>
+<tr><td>Journal replay at any version</td><td>scripts/replay.cjs, exports/*.json</td></tr>
+<tr><td>Docker, load balancing, monitoring</td><td>compose.yaml, docker-compose.yml, ops/*</td></tr>
+</table>
+
+<h2>3. Verified evidence (all executed 2027-01-01)</h2>
+<ul>
+<li><b>Training</b>: <code>node scripts/train.cjs</code> → logit-1, 1620 rows (batches ≤ 90), validation Brier 0.1595.</li>
+<li><b>Evaluation</b> (540 held-out rows, batches 91–120): logit Brier <b>0.1615</b> vs constant <b>0.2436</b>; five-band calibration printed by <code>npm run evaluate</code>.</li>
+<li><b>Tests</b>: baseline <code>npm test</code> 8/8 pass; monorepo server and client compile with zero type errors.</li>
+<li><b>Flood hearing</b>: folio <code>hearing</code> Published v7 (T4 yes, T5 no) → <b>Affirmed</b>, 4 survivors, 0 denials. Replay at v3 reproduces Disputed (8 survivors, 16 opposing pairs); full replay reproduces v7.</li>
+<li><b>Ash appeal</b>: folio <code>appeal</code> Published v10; L3 corrected no→yes (revision 2) → <b>Affirmed</b>, 1 survivor; replay agrees.</li>
+<li><b>Monorepo API</b> (<code>node scripts/verify-monorepo.cjs</code>): all checks pass — role logins, create/open, idempotent replay, 409 on reused key with different payload, 409 on stale version, 403 on wrong role, plan (best T6: worst 4, expected 0.273, expected cost 3.507; blank 0.20 / yes 0.533 / no 0.267), authorise/record, inspect accept+reject, submit, publish, journal one entry per version.</li>
+<li><b>Docker</b>: image palimpsest:local built with tests inside the build; all 7 containers healthy; network rehearsal through NGINX Published v7; load run 300/300 OK, 0 failures, <b>p95 = 37.3 ms</b> (&lt; 500 ms target).</li>
+<li><b>Git</b>: baseline commit 7a76421, monorepo commit c4f7c5d (local; push excluded by request).</li>
+</ul>
+
+<h2>4. Repairs, deviations and decisions</h2>
+<ul>
+<li><b>Prometheus config repair</b>: ops/prometheus.yml used invalid field <code>folio_name</code>; changed to <code>job_name</code> — Prometheus otherwise exits at startup.</li>
+<li><b>Port override</b>: host port 8080 lies in a Windows excluded port range here; ops/port.override.yml publishes the edge on 8081 without touching compose.yaml. Decision reversible by removing the override.</li>
+<li><b>Row lock scope</b>: the verbatim executeCommand lock runs on PostgreSQL (assessed path); the sql.js local dev driver cannot take row locks, so the lock is gated to Postgres with an in-place comment.</li>
+<li><b>Planning semantics</b>: implemented the brief's probability conventions exactly rather than the baseline's uniform branch average; the verbatim comparator is unchanged.</li>
+<li><b>AI assistance record</b>: AI tooling generated the monorepo scaffolding and this report from the brief; every claim above was checked by executing the commands shown (training, tests, rehearsals, replays, API verification, Docker health, load run). The operator remains responsible for the defence.</li>
+</ul>
+
+<h2>5. Clean launch commands</h2>
+<pre>npm install
+npm run build && npm test && npm run evaluate
+npm start                          # single-process profile, http://127.0.0.1:3000
+npm run smoke
+node scripts/field.cjs data/hearing.json hearing
+node scripts/replay.cjs exports/hearing.json
+
+npm run dev:server                 # monorepo API :4000
+npm run dev:client                 # monorepo UI :5173
+node scripts/verify-monorepo.cjs
+
+node scripts/setup.cjs
+docker build -t palimpsest:local .
+docker compose -f compose.yaml -f ops/port.override.yml up -d --wait
+set BASE_URL=http://127.0.0.1:8081
+node --env-file=.env scripts/rehearsal.cjs
+node --env-file=.env scripts/load.cjs</pre>
+<p class="meta">Grafana http://127.0.0.1:3100 (admin / GRAFANA_PASSWORD from .env) · Prometheus http://127.0.0.1:9090 · Edge http://127.0.0.1:8081</p>
+</body>
+</html>
